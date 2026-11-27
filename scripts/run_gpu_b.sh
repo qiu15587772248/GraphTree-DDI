@@ -79,7 +79,7 @@ run_or_skip "04_baselines_pair" python -u -m graphtree_ddi.models.baselines.run_
   --data_dir data/processed/v2 \
   --out_dir results/baselines_v2_pair \
   --split_mode pair \
-  --methods MLP DDIMDL DeepDDI_SSP DistMult ComplEx \
+  --methods MLP DDIMDL DeepDDI_SSP \
   --folds 1 2 3 4 5 \
   --seeds 42 123 2024 \
   --epochs 40 \
@@ -93,7 +93,7 @@ run_or_skip "05_baselines_drug" python -u -m graphtree_ddi.models.baselines.run_
   --data_dir data/processed/v2 \
   --out_dir results/baselines_v2_drug \
   --split_mode drug \
-  --methods MLP DDIMDL DeepDDI_SSP DistMult ComplEx \
+  --methods MLP DDIMDL DeepDDI_SSP \
   --drug_split_seed 42 123 2024 \
   --epochs 40 \
   --patience 8 \

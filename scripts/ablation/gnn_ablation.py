@@ -376,19 +376,19 @@ def ablation_F_exp4_grid(ctx: dict, fast: bool = False) -> list[dict]:
 
 
 # ═══════════════════════════════════════════════════════════════
-# G. 解码器消融：MLP vs Bilinear vs DistMult（在 Exp-4 R-GAT 上对比）
+# G. 解码器消融：MLP vs Bilinear（在 Exp-4 R-GAT 上对比）
 # ═══════════════════════════════════════════════════════════════
 def ablation_G_decoder(ctx: dict, fast: bool = False) -> list[dict]:
-    """比较三种解码器在 Exp-4 R-GAT 上的表现。"""
+    """比较两种解码器在 Exp-4 R-GAT 上的表现。"""
     print(f"\n{'═' * 72}")
-    print(f"  消融 G: Exp-4 R-GAT 解码器 ∈ {{mlp, bilinear, distmult}}")
-    print(f"  假设: 关系特定的 Bilinear/DistMult 比拼接 MLP 更适合多级风险分类")
+    print(f"  消融 G: Exp-4 R-GAT 解码器 ∈ {{mlp, bilinear}}")
+    print(f"  假设: 关系特定的 Bilinear 比拼接 MLP 更适合多级风险分类")
     print(f"{'═' * 72}")
     results = []
     HIDDEN = 512
     EMB = HIDDEN // 2
     cfg = {**_base_config(fast), "focal_gamma": 0.9}
-    for dec in ("mlp", "bilinear", "distmult"):
+    for dec in ("mlp", "bilinear"):
         mk = dict(
             n_drugs=ctx["n_drugs"], n_bio=ctx["n_bio"],
             hidden_dim=HIDDEN, emb_dim=EMB,

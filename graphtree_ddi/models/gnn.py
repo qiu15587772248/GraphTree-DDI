@@ -637,41 +637,12 @@ class BilinearDecoder(nn.Module):
         return scores
 
 
-class DistMultDecoder(nn.Module):
-    """DistMult 解码器（Yang et al., ICLR 2015）：W_r 为对角矩阵，
-    score_r(h_a, h_b) = h_a · diag(w_r) · h_b = Σ_i w_r[i] * h_a[i] * h_b[i]。
-
-    参数量: n_classes * emb_dim（emb=256, 5 类 → 1.3K，极轻量）
-    优势: 参数量比 Bilinear 小两个数量级，更不易过拟合；在 SumGNN 等工作中已验证有效。
-    局限: 隐式假设关系对称（w_r[i]*h_a[i]*h_b[i] = w_r[i]*h_b[i]*h_a[i]），
-          对 DDI 任务是合适的（DDI 本身对称）。
-    """
-    def __init__(self, emb_dim, n_classes=5, dropout=0.3):
-        super().__init__()
-        self.emb_dim = emb_dim
-        self.n_classes = n_classes
-        # w: [n_classes, emb_dim]
-        self.w = nn.Parameter(torch.empty(n_classes, emb_dim))
-        nn.init.xavier_uniform_(self.w)
-        self.drop = nn.Dropout(dropout)
-
-    def forward(self, h_a, h_b):
-        h_a = self.drop(h_a)
-        h_b = self.drop(h_b)
-        # 逐元素: [B, D] * [R, D] 广播
-        prod = h_a.unsqueeze(1) * h_b.unsqueeze(1)        # [B, 1, D]
-        scores = (prod * self.w.unsqueeze(0)).sum(dim=-1)  # [B, R]
-        return scores
-
-
 def _make_decoder(decoder_type: str, emb_dim: int, n_classes: int, dropout: float):
     """统一解码器工厂。"""
     if decoder_type == "mlp":
         return PairMLP(emb_dim * 4, n_classes=n_classes, dropout=dropout)
     if decoder_type == "bilinear":
         return BilinearDecoder(emb_dim, n_classes=n_classes, dropout=dropout)
-    if decoder_type == "distmult":
-        return DistMultDecoder(emb_dim, n_classes=n_classes, dropout=dropout)
     raise ValueError(f"unknown decoder_type: {decoder_type}")
 
 
@@ -1798,7 +1769,7 @@ def run_gnn_experiments(
     self_loop_fill: str = "zero",   # Exp-4 GAT 的 self-loop 填充策略
     grad_clip: float = 1.0,
     emb_dim_mode: str = "half",     # "half" (hidden//2) / "full" (hidden) / "quarter" (hidden//4)
-    decoder_type: str = "mlp",      # "mlp" / "bilinear" / "distmult"
+    decoder_type: str = "mlp",      # "mlp" / "bilinear"
     results_suffix: str = "",       # 结果文件后缀，多 seed 时自动填充
 ):
     """
@@ -2172,9 +2143,9 @@ if __name__ == "__main__":
                         help="emb_dim 相对于 hidden_dim 的比例："
                              "half=hidden//2 (默认/历史行为)、full=hidden、quarter=hidden//4")
     parser.add_argument("--decoder", type=str, default="mlp",
-                        choices=["mlp", "bilinear", "distmult"],
+                        choices=["mlp", "bilinear"],
                         help="药物对解码器类型。'mlp' 为默认 PairMLP，"
-                             "'bilinear' 为关系特定全矩阵 W_r，'distmult' 为对角 W_r")
+                             "'bilinear' 为关系特定全矩阵 W_r")
 
     args = parser.parse_args()
 

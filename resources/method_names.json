@@ -7,8 +7,6 @@
   "MLP": "MLP",
   "DDIMDL": "DDIMDL-style",
   "DeepDDI_SSP": "DeepDDI-style (SSP)",
-  "DistMult": "DistMult",
-  "ComplEx": "ComplEx",
   "DrugPrior": "Drug-prior baseline (B3)",
   "B3": "Drug-prior baseline (B3)"
 }

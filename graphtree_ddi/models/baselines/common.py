@@ -8,7 +8,7 @@
   [4112:4120]  靶点 8 维
 
 注意：X 不是 [drug_a 2060 ‖ drug_b 2060]。药对级药理块已经是交互特征，
-无法从一行 X 唯一还原两药各自的 2048 位指纹。DeepDDI_SSP / DistMult / ComplEx
+无法从一行 X 唯一还原两药各自的 2048 位指纹。DeepDDI_SSP
 所需的单药指纹从 SMILES 按 preprocess.smiles_to_fingerprint 重算。
 """
 
@@ -185,7 +185,7 @@ def load_processed(
     drug1 = pairs["drug1_id"].astype(str).to_numpy()
     drug2 = pairs["drug2_id"].astype(str).to_numpy()
     if drugs_csv is None:
-        drugs_csv = _PROJ / "data" / "raw" / "drugbank_drugs.csv"
+        drugs_csv = _REPO_ROOT / "data" / "raw" / "drugbank_drugs.csv"
     else:
         drugs_csv = Path(drugs_csv)
     return LoadedData(
@@ -920,7 +920,6 @@ def save_raw_csv(state: dict, path: Path) -> None:
             seed=r.get("seed"),
             split_mode=r.get("split_mode"),
             test_set=r.get("test_set"),
-            kge_entity=r.get("kge_entity"),
             preload=r.get("preload"),
             elapsed_sec=r.get("elapsed_sec"),
             best_epoch=r.get("best_epoch"),

@@ -43,7 +43,7 @@ from sklearn.metrics import cohen_kappa_score, f1_score  # noqa: E402
 from graphtree_ddi.analysis import metrics as M  # noqa: E402
 from graphtree_ddi.analysis import paired_bootstrap as PB  # noqa: E402
 
-COMPARATORS = ["DistMult", "ComplEx", "Exp-3", "Exp-2", "MLP", "DDIMDL", "DeepDDI_SSP", "Exp-1", "Exp-4"]
+COMPARATORS = ["Exp-3", "Exp-2", "MLP", "DDIMDL", "DeepDDI_SSP", "Exp-1", "Exp-4"]
 METRIC_KEYS = ("macro_f1_sev", "qwk_sev", "macro_f1")
 LABELS = dict(M.DEFAULT_METHOD_LABELS)
 LABELS.update({"B3": "Drug-propensity prior (B3)", "DrugPrior": "Drug-propensity prior (B3)"})

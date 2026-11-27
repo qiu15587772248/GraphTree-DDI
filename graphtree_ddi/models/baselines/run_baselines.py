@@ -35,11 +35,8 @@ from torch.optim import AdamW  # noqa: E402
 from graphtree_ddi.models.baselines import common as C  # noqa: E402
 from graphtree_ddi.models.baselines.models import build_model, n_parameters  # noqa: E402
 
-METHODS_ALL = ["MLP", "DDIMDL", "DeepDDI_SSP", "DistMult", "ComplEx"]
+METHODS_ALL = ["MLP", "DDIMDL", "DeepDDI_SSP"]
 NEED_X = {"MLP", "DDIMDL"}
-NEED_FP = {"DeepDDI_SSP", "DistMult", "ComplEx"}
-NEED_SSP = {"DeepDDI_SSP"}
-KGE_METHODS = {"DistMult", "ComplEx"}
 
 
 def parse_methods(raw: list[str] | None) -> list[str]:
@@ -70,13 +67,6 @@ def pick_device(spec: str) -> torch.device:
         print("[warn] 请求 CUDA 但不可用，改用 CPU")
         return torch.device("cpu")
     return torch.device(spec)
-
-
-def resolve_kge_entity(spec: str, split_mode: str) -> str:
-    spec = (spec or "auto").lower()
-    if spec in ("lookup", "proj"):
-        return spec
-    return "lookup" if split_mode == "pair" else "proj"
 
 
 def _to_device(arr: np.ndarray, device: torch.device, dtype=torch.float32) -> torch.Tensor:
@@ -117,10 +107,8 @@ def logits_from_batch(
     *,
     data: C.LoadedData,
     pair_ent: np.ndarray | None,
-    fp_matrix: np.ndarray | None,
     feat: FoldFeatures,
     device: torch.device,
-    kge_entity: str = "proj",
 ) -> torch.Tensor:
     if method in NEED_X:
         return model(C.gather_x(data, rows, device))
@@ -130,19 +118,6 @@ def logits_from_batch(
         eb = feat.drug_pca[pair_ent[rows, 1]]
         x = np.concatenate([ea, eb], axis=1).astype(np.float32, copy=False)
         return model(_to_device(x, device))
-    if method in KGE_METHODS:
-        assert pair_ent is not None
-        if kge_entity == "lookup":
-            a = pair_ent[rows, 0]
-            b = pair_ent[rows, 1]
-            return model(
-                _to_device(a, device, dtype=torch.long),
-                _to_device(b, device, dtype=torch.long),
-            )
-        assert fp_matrix is not None
-        xa = fp_matrix[pair_ent[rows, 0]]
-        xb = fp_matrix[pair_ent[rows, 1]]
-        return model(_to_device(xa, device), _to_device(xb, device))
     raise ValueError(method)
 
 
@@ -161,11 +136,9 @@ def infer_split(
     *,
     data: C.LoadedData,
     pair_ent: np.ndarray | None,
-    fp_matrix: np.ndarray | None,
     feat: FoldFeatures,
     device: torch.device,
     batch_size: int,
-    kge_entity: str = "proj",
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     model.eval()
     batcher = _batcher(indices, batch_size, shuffle=False, seed=0, drop_last=False, data=data)
@@ -173,7 +146,7 @@ def infer_split(
     for rows in batcher:
         logits = logits_from_batch(
             model, method, rows, data=data, pair_ent=pair_ent,
-            fp_matrix=fp_matrix, feat=feat, device=device, kge_entity=kge_entity,
+            feat=feat, device=device,
         )
         prob = F.softmax(logits, dim=1).detach().cpu().numpy().astype(np.float32)
         pred = logits.argmax(dim=1).detach().cpu().numpy().astype(np.int64)
@@ -196,7 +169,6 @@ def train_one(
     *,
     data: C.LoadedData,
     pair_ent: np.ndarray | None,
-    fp_matrix: np.ndarray | None,
     feat: FoldFeatures,
     device: torch.device,
     epochs: int,
@@ -205,7 +177,6 @@ def train_one(
     lr: float,
     seed: int,
     min_epochs: int = 1,
-    kge_entity: str = "proj",
 ) -> tuple[torch.nn.Module, int, float, list[dict]]:
     model.to(device)
     y_tr = data.y[train_idx]
@@ -230,7 +201,7 @@ def train_one(
         for rows in batcher:
             logits = logits_from_batch(
                 model, method, rows, data=data, pair_ent=pair_ent,
-                fp_matrix=fp_matrix, feat=feat, device=device, kge_entity=kge_entity,
+                feat=feat, device=device,
             )
             target = _to_device(data.y[rows], device, dtype=torch.long)
             loss = F.cross_entropy(logits, target, weight=weights)
@@ -246,8 +217,7 @@ def train_one(
         t_va = time.time()
         _, y_true, y_pred, y_prob = infer_split(
             model, method, val_idx, data=data, pair_ent=pair_ent,
-            fp_matrix=fp_matrix, feat=feat, device=device, batch_size=batch_size,
-            kge_entity=kge_entity,
+            feat=feat, device=device, batch_size=batch_size,
         )
         _sync(device)
         val_sec = time.time() - t_va
@@ -318,19 +288,16 @@ def evaluate_and_record(
     test_idx: np.ndarray,
     data: C.LoadedData,
     pair_ent: np.ndarray | None,
-    fp_matrix: np.ndarray | None,
     feat: FoldFeatures,
     device: torch.device,
     batch_size: int,
     elapsed_sec: float,
     best_epoch: int,
     extra: dict | None = None,
-    kge_entity: str = "proj",
 ) -> dict:
     tidx, y_true, y_pred, y_prob = infer_split(
         model, method, test_idx, data=data, pair_ent=pair_ent,
-        fp_matrix=fp_matrix, feat=feat, device=device, batch_size=batch_size,
-        kge_entity=kge_entity,
+        feat=feat, device=device, batch_size=batch_size,
     )
     metrics = C.evaluate_predictions(y_true, y_pred, y_prob)
     C.save_predictions(
@@ -386,8 +353,6 @@ def run_method_on_split(
     state: dict,
     state_path: Path,
     csv_path: Path,
-    kge_entity: str,
-    n_drugs: int | None,
 ) -> None:
     pending = []
     for test_set, _idx in eval_sets:
@@ -401,34 +366,28 @@ def run_method_on_split(
 
     C.set_seed(seed)
     maybe_prepare_ssp(method, train_idx, feat, fp_matrix, pair_ent)
-    kwargs = dict(dropout=args.dropout, in_dim=data.feat_dim, fp_dim=2048, emb_dim=200)
+    kwargs = dict(dropout=args.dropout, in_dim=data.feat_dim)
     if method == "DeepDDI_SSP":
         kwargs["in_dim"] = int(feat.pca_dim * 2)
-    if method in KGE_METHODS:
-        kwargs["entity_mode"] = kge_entity
-        kwargs["n_drugs"] = n_drugs
     model = build_model(method, **kwargs)
     n_par = n_parameters(model)
     print(
         f"\n  {method} | mode={split_mode} fold={fold} seed={seed} | "
-        f"kge={kge_entity if method in KGE_METHODS else '-'} "
         f"preload={data.preload_actual} | "
         f"params={n_par:,} train={len(train_idx):,} val={len(val_idx):,}"
     )
     try:
         model, best_epoch, elapsed, epoch_stats = train_one(
             method, model, train_idx, val_idx,
-            data=data, pair_ent=pair_ent, fp_matrix=fp_matrix, feat=feat,
+            data=data, pair_ent=pair_ent, feat=feat,
             device=device, epochs=args.epochs, batch_size=args.batch_size,
             patience=args.patience, lr=args.lr, seed=seed,
             min_epochs=1 if args.smoke else 3,
-            kge_entity=kge_entity,
         )
         tr_secs = [e["train_sec"] for e in epoch_stats] or [0.0]
         n_seens = [e["n_seen"] for e in epoch_stats] or [0]
         extra = {
             "n_params": n_par,
-            "kge_entity": kge_entity if method in KGE_METHODS else None,
             "preload": data.preload_actual,
             "preload_requested": data.preload_requested,
             "epoch_stats": epoch_stats,
@@ -455,10 +414,9 @@ def run_method_on_split(
                 state=state, state_path=state_path, csv_path=csv_path,
                 out_dir=Path(args.out_dir), method=method, fold=fold, seed=seed,
                 split_mode=split_mode, test_set=test_set, model=model,
-                test_idx=tidx, data=data, pair_ent=pair_ent, fp_matrix=fp_matrix,
+                test_idx=tidx, data=data, pair_ent=pair_ent,
                 feat=feat, device=device, batch_size=args.batch_size,
                 elapsed_sec=elapsed, best_epoch=best_epoch, extra=extra,
-                kge_entity=kge_entity,
             )
     except Exception as e:  # noqa: BLE001
         print(f"[ERROR] {method} f{fold} s{seed} {split_mode}: {e}")
@@ -481,10 +439,10 @@ def print_split_summary(y: np.ndarray, idx: np.ndarray, name: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="DDI 代表性基线（MLP/DDIMDL/DeepDDI_SSP/DistMult/ComplEx）")
-    parser.add_argument("--data_dir", type=str, default=str(_PROJ / "data" / "processed"))
-    parser.add_argument("--out_dir", type=str, default=str(_PROJ / "models" / "results" / "baselines"))
-    parser.add_argument("--drugs_csv", type=str, default=str(_PROJ / "data" / "raw" / "drugbank_drugs.csv"))
+    parser = argparse.ArgumentParser(description="DDI 代表性基线（MLP/DDIMDL/DeepDDI_SSP）")
+    parser.add_argument("--data_dir", type=str, default=str(_REPO_ROOT / "data" / "processed"))
+    parser.add_argument("--out_dir", type=str, default=str(_REPO_ROOT / "models" / "results" / "baselines"))
+    parser.add_argument("--drugs_csv", type=str, default=str(_REPO_ROOT / "data" / "raw" / "drugbank_drugs.csv"))
     parser.add_argument("--methods", nargs="*", default=None)
     parser.add_argument("--folds", type=int, nargs="*", default=None)
     parser.add_argument("--seeds", type=int, nargs="*", default=None)
@@ -498,9 +456,6 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--split_mode", nargs="+", default=["pair"], choices=["pair", "drug"])
     parser.add_argument("--drug_split_seed", type=int, nargs="*", default=None)
     parser.add_argument("--preload", type=str, default="cpu", choices=["memmap", "cpu", "gpu"])
-    parser.add_argument("--kge_entity", type=str, default="auto",
-                        choices=["auto", "lookup", "proj"],
-                        help="auto: pair→lookup, drug→proj")
     parser.add_argument("--subset_frac", type=float, default=None,
                         help="分层抽取该比例作为工作集（--smoke 默认 0.01）")
     args = parser.parse_args(argv)
@@ -546,24 +501,12 @@ def main(argv: list[str] | None = None) -> None:
 
     fp_matrix = None
     pair_ent = None
-    n_drugs = None
-    kge_modes_needed = {resolve_kge_entity(args.kge_entity, sm) for sm in args.split_mode}
-    need_ent = any(m in (NEED_SSP | KGE_METHODS) for m in args.methods)
-    need_fp = any(m in NEED_SSP for m in args.methods) or (
-        any(m in KGE_METHODS for m in args.methods) and ("proj" in kge_modes_needed)
-    )
-    if need_ent:
+    if "DeepDDI_SSP" in args.methods:
         drugs_sorted = sorted(set(data.drug1[work_idx]) | set(data.drug2[work_idx]))
-        n_drugs = len(drugs_sorted)
-        id_to_idx = {d: i for i, d in enumerate(drugs_sorted)}
-        if need_fp:
-            fp_matrix, id_to_idx = C.load_morgan_fingerprints(drugs_sorted, Path(args.drugs_csv))
+        fp_matrix, id_to_idx = C.load_morgan_fingerprints(drugs_sorted, Path(args.drugs_csv))
         pair_ent = np.zeros((data.n_samples, 2), dtype=np.int32)
-        pair_ent[work_idx] = C.pair_entity_indices(
-            data.drug1[work_idx], data.drug2[work_idx], id_to_idx,
-        )
-        print(f"[ent] n_drugs={n_drugs}  fp={'yes' if fp_matrix is not None else 'no'}  "
-              f"kge_modes={sorted(kge_modes_needed)}")
+        pair_ent[work_idx] = C.pair_entity_indices(data.drug1[work_idx], data.drug2[work_idx], id_to_idx)
+        print(f"[ent] n_drugs={len(drugs_sorted)}")
 
     state_path = Path(args.out_dir) / "baselines_state.json"
     csv_path = Path(args.out_dir) / "baselines_raw_metrics.csv"
@@ -572,7 +515,6 @@ def main(argv: list[str] | None = None) -> None:
     state["preload_actual"] = data.preload_actual
     state["ram_avail_gb"] = data.ram_avail_gb
     state["ram_total_gb"] = data.ram_total_gb
-    state["kge_entity_cli"] = args.kge_entity
     C.save_state(state_path, state)
 
     t_all = time.time()
@@ -597,7 +539,6 @@ def main(argv: list[str] | None = None) -> None:
                 print_split_summary(data.y, idx_val, f"pair/fold{fold}/val")
                 feat = FoldFeatures()
                 for seed in args.seeds:
-                    kge_ent = resolve_kge_entity(args.kge_entity, "pair")
                     for method in args.methods:
                         run_method_on_split(
                             method, fold, seed, idx_train, idx_val,
@@ -605,7 +546,7 @@ def main(argv: list[str] | None = None) -> None:
                             split_mode="pair", data=data, pair_ent=pair_ent,
                             fp_matrix=fp_matrix, feat=feat, device=device,
                             args=args, state=state, state_path=state_path,
-                            csv_path=csv_path, kge_entity=kge_ent, n_drugs=n_drugs,
+                            csv_path=csv_path,
                         )
         else:
             # drug 模式：模型种子 = 划分种子（与流水线执行者一致）
@@ -618,9 +559,6 @@ def main(argv: list[str] | None = None) -> None:
                 print_split_summary(data.y, dsplit.s1, "drug/S1")
                 print_split_summary(data.y, dsplit.s2, "drug/S2")
                 feat = FoldFeatures()
-                kge_ent = resolve_kge_entity(args.kge_entity, "drug")
-                if kge_ent == "lookup":
-                    print("[warn] drug 模式使用 kge_entity=lookup：U 药嵌入未经训练，冷启动会退化")
                 for method in args.methods:
                     run_method_on_split(
                         method, fold=1, seed=dseed,
@@ -629,7 +567,7 @@ def main(argv: list[str] | None = None) -> None:
                         split_mode="drug", data=data, pair_ent=pair_ent,
                         fp_matrix=fp_matrix, feat=feat, device=device,
                         args=args, state=state, state_path=state_path,
-                        csv_path=csv_path, kge_entity=kge_ent, n_drugs=n_drugs,
+                        csv_path=csv_path,
                     )
 
     C.save_raw_csv(state, csv_path)

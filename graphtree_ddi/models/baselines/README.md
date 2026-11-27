@@ -6,7 +6,7 @@
 |---|---|
 | `run_baselines.py` | CLI 主入口、训练/早停/断点续跑 |
 | `common.py` | memmap 加载、pair/drug 划分、指标、预测与 state 保存 |
-| `models.py` | MLP / DDIMDL-style / DeepDDI_SSP / DistMult / ComplEx |
+| `models.py` | MLP / DDIMDL-style / DeepDDI_SSP |
 | `README.md` | 本说明 |
 
 数据目录（v1 默认 `data/processed/`，v2 换 `--data_dir data/processed/v2`）需含：`X_full.dat`、`y.npy`、`pairs.csv`、`meta.json`。单药 Morgan 指纹来自 `--drugs_csv`（默认 `data/raw/drugbank_drugs.csv`）。
@@ -27,7 +27,7 @@
 | `[4104:4112]` | 8 | 转运体交互特征 |
 | `[4112:4120]` | 8 | 靶点交互特征 |
 
-因此无法从一行 X 唯一还原两药各自的位向量。`DeepDDI_SSP` / `DistMult` / `ComplEx` 所需的单药 2048 维指纹，用与预处理相同的 `smiles_to_fingerprint` 从 SMILES 重算。
+因此无法从一行 X 唯一还原两药各自的位向量。`DeepDDI_SSP` 所需的单药 2048 维指纹，用与预处理相同的 `smiles_to_fingerprint` 从 SMILES 重算。
 
 ---
 
@@ -92,17 +92,6 @@ train_test_split(KK, test_size=0.10, stratify=y_KK, random_state=drug_split_seed
 - 原文：全库药物为参照算 Tanimoto SSP，PCA→50，药对拼接 100 维，较深 DNN，**86 类多标签** DDI。
 - 这里：参照集 **仅训练集出现的药物**（避免泄漏）；指纹为 Morgan 2048；PCA 50（维数随参照数下调）；`512-256-128` DNN；**5 类单标签**。冷启动药物仍对训练集参照算 SSP 再 `PCA.transform`。
 
-### DistMult / ComplEx（自实现，不用 PyKEEN）
-
-- `--kge_entity lookup`（**pair 默认**）：`nn.Embedding(n_drugs, dim)` 按 `drug_index` 查表，这是文献 DistMult/ComplEx 的本义。维度 200；ComplEx 的 embedding 输出 `2×200`（Re‖Im）。
-- `--kge_entity proj`（**drug 默认**）：`emb = W x_drug`，`x_drug` 为 2048 维 Morgan。U 药没有训练过的查找向量，必须用特征投影。
-- `--kge_entity auto`：pair→lookup，drug→proj。实际用的值写入每条 `baselines_state.json` 的 `kge_entity`。
-- DistMult：`sum_d h_d r_d t_d`。ComplEx：`Re(<h, r, conjugate(t)>)`。
-- **不做负采样**（类 0 已是显式标签）。药对方向与 `pairs.csv` 的 `(drug1, drug2)` 一致。
-- pair 的 lookup 对「只出现在测试对里的药物」仍有随机初始化、未更新的行（pair 划分不是按药切断）。drug 模式不要用 lookup。
-
----
-
 ## 4. 指标与产出
 
 复用/对齐流水线：`accuracy`、`macro_f1`、`weighted_f1`、`macro AUROC (ovr)`、`macro AP`、每类 F1。额外：
@@ -120,7 +109,7 @@ train_test_split(KK, test_size=0.10, stratify=y_KK, random_state=drug_split_seed
 
 - `out_dir/predictions/{method}_f{fold}_s{seed}[_S1|_S2].npz`  
   键：`test_idx, y_true, y_pred, y_prob`（`test_idx` 为 `pairs.csv` 行号）
-- `out_dir/baselines_state.json`（断点续跑；含 `method,fold,seed,split_mode,test_set,kge_entity,preload,elapsed_sec,best_epoch,epoch_stats` 及全部指标）
+- `out_dir/baselines_state.json`（断点续跑；含 `method,fold,seed,split_mode,test_set,preload,elapsed_sec,best_epoch,epoch_stats` 及全部指标）
 - `out_dir/baselines_raw_metrics.csv`
 
 pair 预测文件无 `_S1/_S2` 后缀；drug 分别写 `_S1`、`_S2`。
@@ -129,26 +118,26 @@ pair 预测文件无 `_S1/_S2` 后缀；drug 分别写 `_S1`、`_S2`。
 
 ## 5. 冒烟（本机 RTX 3060 6GB，仅此）
 
-v2 数据、`--preload cpu`。两次分开跑，确认 lookup / proj：
+v2 数据、`--preload cpu`。分别检查药对留出和药物留出流程：
 
 ```powershell
 $env:PYTHONIOENCODING='utf-8'
-# pair + lookup
-conda run -n pytorch --no-capture-output python -u graphtree_ddi/models/baselines/run_baselines.py `
-  --smoke --split_mode pair --kge_entity lookup --preload cpu `
-  --data_dir data/processed/v2 `
-  --out_dir models/results/baselines_smoke_lookup --device cuda --batch_size 512
 
-# drug + proj
 conda run -n pytorch --no-capture-output python -u graphtree_ddi/models/baselines/run_baselines.py `
-  --smoke --split_mode drug --kge_entity proj --preload cpu `
+  --smoke --split_mode pair --preload cpu `
   --data_dir data/processed/v2 `
-  --out_dir models/results/baselines_smoke_proj --device cuda --batch_size 512
+  --out_dir models/results/baselines_smoke_pair --device cuda --batch_size 512
+
+
+conda run -n pytorch --no-capture-output python -u graphtree_ddi/models/baselines/run_baselines.py `
+  --smoke --split_mode drug --preload cpu `
+  --data_dir data/processed/v2 `
+  --out_dir models/results/baselines_smoke_drug --device cuda --batch_size 512
 ```
 
 `--smoke`：分层 1%（v2 上 13,322 / 1,332,174）、2 epoch、1 折 1 种子。不要在本机跑全量 50 epoch。
 
-实测（2026-09-17）：lookup pair 5/5 ok，墙钟 59.9 s，`kge_entity=lookup`；proj drug 10/10 ok，墙钟 29.4 s，`kge_entity=proj`。第一次冒烟时可用 RAM 17.59 GB，全量预载失败，改把 1% 子集载入 RAM；第二次可用 24.14 GB，成功 `np.fromfile` 全量 21.95 GB。2 epoch 指标不能当论文数字。
+冒烟运行仅检验流程，2 epoch 指标不用于论文。
 
 ---
 
@@ -160,21 +149,21 @@ Linux，`PYTHONIOENCODING=utf-8`。内存建议 ≥ 64 GB，使用 `--preload cp
 export PYTHONIOENCODING=utf-8
 cd ddi_prediction
 
-# pair：5 方法 × 5 fold × 3 seed = 75 次（KGE 默认 lookup）
+# pair：3 方法 × 5 fold × 3 seed = 45 次
 python -u graphtree_ddi/models/baselines/run_baselines.py \
   --data_dir data/processed/v2 \
   --out_dir models/results/baselines_pair \
-  --split_mode pair --kge_entity lookup --preload cpu \
-  --methods MLP DDIMDL DeepDDI_SSP DistMult ComplEx \
+  --split_mode pair --preload cpu \
+  --methods MLP DDIMDL DeepDDI_SSP \
   --folds 1 2 3 4 5 --seeds 42 123 2024 \
   --epochs 50 --patience 10 --batch_size 2048 --device cuda
 
-# drug：3 个划分 × 5 方法 = 15 次训练（KGE 默认 proj；每方法评 S1+S2）
+# drug：3 个划分 × 3 方法 = 9 次训练（每方法评 S1 和 S2）
 python -u graphtree_ddi/models/baselines/run_baselines.py \
   --data_dir data/processed/v2 \
   --out_dir models/results/baselines_drug \
-  --split_mode drug --kge_entity proj --preload cpu \
-  --methods MLP DDIMDL DeepDDI_SSP DistMult ComplEx \
+  --split_mode drug --preload cpu \
+  --methods MLP DDIMDL DeepDDI_SSP \
   --drug_split_seed 42 123 2024 \
   --epochs 50 --patience 10 --batch_size 2048 --device cuda
 ```
@@ -187,7 +176,7 @@ python -u graphtree_ddi/models/baselines/run_baselines.py \
 
 ## 7. 时长：v2 上 10% 子集实测吞吐（不是 1% 线性外推）
 
-条件（2026-09-17，本机 RTX 3060 laptop）：`--data_dir data/processed/v2`，分层 10%（133,217 对），`--preload cpu` **成功把全量 21.95 GB 读进 RAM**（当时可用物理内存 24.46 GB / 总 34.14 GB），`batch_size 2048`，3 epoch，pair 折 1。KGE 为 `lookup`。
+条件（2026-09-17，本机 RTX 3060 laptop）：`--data_dir data/processed/v2`，分层 10%（133,217 对），`--preload cpu` **成功把全量 21.95 GB 读进 RAM**（当时可用物理内存 24.46 GB / 总 34.14 GB），`batch_size 2048`，3 epoch，pair 折 1。
 
 本机 RAM **在空闲时够 22 GB 预载**；可用内存偏低时会回退（见第 5 节）。云端不要依赖 32 GB 机器的余量，用 ≥ 64 GB。
 
@@ -200,30 +189,26 @@ v2 全量划分规模（只算索引、未训练）：pair 折训练 **852,591**
 | MLP | 1.597 / 83968 | 1.074 | 1.064 | 1.2450 | 0.2143 |
 | DDIMDL | 0.885 | 0.867 | 0.863 | 0.8717 | 0.1827 |
 | DeepDDI_SSP | 0.159 | 0.139 | 0.149 | 0.1490 | 0.0160 |
-| DistMult | 0.185 | 0.118 | 0.110 | 0.1377 | 0.0070 |
-| ComplEx | 0.299 | 0.248 | 0.252 | 0.2663 | 0.0103 |
 
 外推：全量 drop_last 后 pair 每 epoch 处理 851,968 行（×10.146× 本次 n_seen）；drug 755,712 行（×9）。验证集按 213,148（pair）/ 84,157（drug）相对本次 21,315 行缩放。单次 run = 50 × (train_epoch + val_epoch)，这是 **50 epoch 上限**（早停只会更短）。
 
 ### 方法 × 单次 run × 总 run 数 = 总 GPU·h
 
-| 方法 | pair 每 epoch (s) | pair 单次 50ep (h) | ×75 = pair GPU·h | drug 每 epoch (s) | drug 单次 50ep (h) | ×15 = drug GPU·h |
+| 方法 | pair 每 epoch (s) | pair 单次 50ep (h) | ×15 = pair GPU·h | drug 每 epoch (s) | drug 单次 50ep (h) | ×3 = drug GPU·h |
 |---|---|---|---|---|---|---|
 | MLP | 14.776 | 0.2052 | **15.391** | 12.051 | 0.1674 | 2.511 |
 | DDIMDL | 10.671 | 0.1482 | **11.115** | 8.566 | 0.1190 | 1.785 |
 | DeepDDI_SSP | 1.672 | 0.0232 | 1.741 | 1.404 | 0.0195 | 0.293 |
-| DistMult | 1.467 | 0.0204 | 1.528 | 1.267 | 0.0176 | 0.264 |
-| ComplEx | 2.806 | 0.0390 | 2.923 | 2.438 | 0.0339 | 0.508 |
-| **合计** | | | **32.70** | | | **5.36** |
+| **合计** | | | **28.25** | | | **4.59** |
 
-pair+drug **50 epoch 上限合计 38.1 GPU·h**。早停若在 ~15 epoch 触发，大约乘 0.3 → 约 11 GPU·h。MLP/DDIMDL 占绝大部分；KGE/SSP 可以忽略。drug 的 DistMult/ComplEx 生产配置是 `proj`，上表 drug 列用的是 pair 上测到的 lookup 每样本时间，数量级相同。
+pair 和 drug 合计约 32.8 GPU·h（按每次 50 epoch 估算）。
 
 吞吐测量命令：
 
 ```bash
 python -u graphtree_ddi/models/baselines/run_baselines.py \
   --data_dir data/processed/v2 --out_dir models/results/baselines_throughput10 \
-  --split_mode pair --preload cpu --kge_entity lookup \
+  --split_mode pair --preload cpu \
   --subset_frac 0.1 --folds 1 --seeds 42 --epochs 3 --batch_size 2048 --device cuda
 ```
 
@@ -233,13 +218,12 @@ python -u graphtree_ddi/models/baselines/run_baselines.py \
 
 ```
 --data_dir --out_dir --drugs_csv
---methods MLP DDIMDL DeepDDI_SSP DistMult ComplEx
+--methods MLP DDIMDL DeepDDI_SSP
 --folds 1 2 3 4 5
 --seeds 42 123 2024          # 仅 pair；drug 模式下忽略
 --drug_split_seed 42 123 2024
 --split_mode pair|drug
 --preload {memmap,cpu,gpu}   # 默认 cpu
---kge_entity {auto,lookup,proj}  # auto: pair=lookup, drug=proj
 --subset_frac 0.1            # 分层工作集；--smoke 默认 0.01
 --device auto|cuda|cpu
 --epochs --batch_size --patience --lr --dropout

@@ -82,13 +82,11 @@ DEFAULT_METHOD_LABELS: dict[str, str] = {
     "MLP": "MLP",
     "DDIMDL": "DDIMDL-style",
     "DeepDDI_SSP": "DeepDDI-style (SSP)",
-    "DistMult": "DistMult",
-    "ComplEx": "ComplEx",
 }
 
-# 基线 5 → Exp-1…Exp-5
+# 基线 3 → Exp-1…Exp-5
 METHOD_ORDER = [
-    "MLP", "DDIMDL", "DeepDDI_SSP", "DistMult", "ComplEx",
+    "MLP", "DDIMDL", "DeepDDI_SSP",
     "Exp-1", "Exp-2", "Exp-3", "Exp-4", "Exp-5",
 ]
 

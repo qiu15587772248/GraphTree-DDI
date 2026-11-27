@@ -142,8 +142,6 @@ TRANSDUCTIVE_SPECS = (
     ("MLP", None),
     ("DDIMDL", None),
     ("DeepDDI_SSP", None),
-    ("DistMult", None),
-    ("ComplEx", None),
     ("DrugPrior", None),
 )
 INDUCTIVE_SPECS = (
@@ -153,8 +151,6 @@ INDUCTIVE_SPECS = (
     ("MLP", None),
     ("DDIMDL", None),
     ("DeepDDI_SSP", None),
-    ("DistMult", None),
-    ("ComplEx", None),
 )
 
 # Okabe–Ito, same hex codes as scripts/fig_style.py.
@@ -184,7 +180,7 @@ def _utf8_stdio() -> None:
 
 def display_name(names: dict, method: str) -> str:
     if method not in names:
-        raise SystemExit(f"method_names_11.json has no entry for {method}")
+        raise SystemExit(f"method_names.json has no entry for {method}")
     return str(names[method])
 
 
@@ -1520,8 +1516,9 @@ def rows_from_block(base, block, *, with_reference: bool):
 
 
 def assemble_tables(names, trans, inductive):
-    if len(trans) != 11:
-        raise SystemExit(f"expected 11 transductive methods, found {len(trans)}")
+    expected = {method for method, _ in TRANSDUCTIVE_SPECS}
+    if set(trans) != expected:
+        raise SystemExit(f"Transductive method mismatch: missing {sorted(expected - set(trans))}, unexpected {sorted(set(trans) - expected)}")
     rows_t = []
     for method, _directory in TRANSDUCTIVE_SPECS:
         block = trans[method]
@@ -2437,7 +2434,6 @@ def make_figure(df_t: pd.DataFrame, df_i: pd.DataFrame):
     panel_a = (
         ("Exp-5", "GraphTree-DDI"),
         ("Exp-3", "R-GCN (hybrid KG)"),
-        ("DistMult", "DistMult"),
         ("MLP", "MLP"),
         ("DrugPrior", "Drug-prior (B3)"),
         ("Exp-1", "XGBoost"),
@@ -2475,7 +2471,6 @@ def make_figure(df_t: pd.DataFrame, df_i: pd.DataFrame):
         ("Exp-1", "XGBoost (routed)"),
         ("MLP", "MLP"),
         ("DDIMDL", "DDIMDL-style"),
-        ("DistMult", "DistMult"),
         ("Exp-5", "GraphTree-DDI"),
     )
     for (method, label), (color, marker, style) in zip(panel_b, styles):
@@ -2570,7 +2565,7 @@ def _bind_paths(args) -> None:
     NAMES_PATH = (
         Path(args.method_names)
         if str(args.method_names).strip()
-        else (_REPO_ROOT / "resources" / "method_names_11.json")
+        else (_REPO_ROOT / "resources" / "method_names.json")
     )
     if args.figure_only:
         return
@@ -2600,7 +2595,7 @@ def parse_args(argv=None):
     parser.add_argument("--pairs", default="", help="pairs.csv (default: <data_dir>/pairs.csv)")
     parser.add_argument(
         "--method_names", default="",
-        help="JSON display-name map (default: resources/method_names_11.json)",
+        help="JSON display-name map (default: resources/method_names.json)",
     )
     parser.add_argument("--R", type=int, default=None, help="Calibration/evaluation repeats (default 100).")
     parser.add_argument("--quick", action="store_true", help="Use R=5 unless --R is also set.")

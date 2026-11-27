@@ -1,7 +1,6 @@
 """基线网络定义。
 
 MLP / DDIMDL-style 吃 4120 维药对特征；DeepDDI_SSP 吃 100 维 SSP-PCA；
-DistMult / ComplEx：`--kge_entity lookup` 为 nn.Embedding 查表，`proj` 为 W·x_drug。
 """
 
 from __future__ import annotations
@@ -23,7 +22,7 @@ if str(_REPO_ROOT) not in _sys.path:
 import torch
 import torch.nn as nn
 
-from common import MODALITY_SLICES, N_CLASSES
+from graphtree_ddi.models.baselines.common import MODALITY_SLICES, N_CLASSES
 
 
 def _mlp_block(in_dim: int, out_dim: int, dropout: float) -> nn.Sequential:
@@ -119,93 +118,6 @@ class DeepDDINet(nn.Module):
         return self.net(x)
 
 
-class DistMultClassifier(nn.Module):
-    """5 个关系对应类别 0–4。lookup=nn.Embedding；proj=W·x_drug。"""
-
-    def __init__(
-        self,
-        in_dim: int = 2048,
-        emb_dim: int = 200,
-        n_rel: int = N_CLASSES,
-        entity_mode: str = "proj",
-        n_drugs: int | None = None,
-    ):
-        super().__init__()
-        self.emb_dim = emb_dim
-        self.entity_mode = entity_mode
-        if entity_mode == "lookup":
-            if not n_drugs:
-                raise ValueError("lookup 需要 n_drugs")
-            self.ent = nn.Embedding(int(n_drugs), emb_dim)
-            nn.init.xavier_uniform_(self.ent.weight)
-            self.proj = None
-        else:
-            self.proj = nn.Linear(in_dim, emb_dim, bias=False)
-            nn.init.xavier_uniform_(self.proj.weight)
-            self.ent = None
-        self.rel = nn.Parameter(torch.empty(n_rel, emb_dim))
-        nn.init.xavier_uniform_(self.rel)
-
-    def _embed(self, x: torch.Tensor) -> torch.Tensor:
-        if self.ent is not None:
-            return self.ent(x.long())
-        return self.proj(x)
-
-    def forward(self, xa: torch.Tensor, xb: torch.Tensor) -> torch.Tensor:
-        ha = self._embed(xa)
-        hb = self._embed(xb)
-        return torch.einsum("bd,rd,bd->br", ha, self.rel, hb)
-
-
-class ComplExClassifier(nn.Module):
-    """复数实体/关系。lookup 时 Embedding 输出 2*emb_dim=Re‖Im。"""
-
-    def __init__(
-        self,
-        in_dim: int = 2048,
-        emb_dim: int = 200,
-        n_rel: int = N_CLASSES,
-        entity_mode: str = "proj",
-        n_drugs: int | None = None,
-    ):
-        super().__init__()
-        self.emb_dim = emb_dim
-        self.entity_mode = entity_mode
-        out = emb_dim * 2
-        if entity_mode == "lookup":
-            if not n_drugs:
-                raise ValueError("lookup 需要 n_drugs")
-            self.ent = nn.Embedding(int(n_drugs), out)
-            nn.init.xavier_uniform_(self.ent.weight)
-            self.proj = None
-        else:
-            self.proj = nn.Linear(in_dim, out, bias=False)
-            nn.init.xavier_uniform_(self.proj.weight)
-            self.ent = None
-        self.rel = nn.Parameter(torch.empty(n_rel, out))
-        nn.init.xavier_uniform_(self.rel)
-
-    def _embed(self, x: torch.Tensor) -> torch.Tensor:
-        if self.ent is not None:
-            return self.ent(x.long())
-        return self.proj(x)
-
-    def forward(self, xa: torch.Tensor, xb: torch.Tensor) -> torch.Tensor:
-        d = self.emb_dim
-        ha = self._embed(xa)
-        hb = self._embed(xb)
-        ha_re, ha_im = ha[:, :d], ha[:, d:]
-        hb_re, hb_im = hb[:, :d], hb[:, d:]
-        rel_re, rel_im = self.rel[:, :d], self.rel[:, d:]
-        scores = (
-            torch.einsum("bd,rd,bd->br", ha_re, rel_re, hb_re)
-            + torch.einsum("bd,rd,bd->br", ha_re, rel_im, hb_im)
-            + torch.einsum("bd,rd,bd->br", ha_im, rel_re, hb_im)
-            - torch.einsum("bd,rd,bd->br", ha_im, rel_im, hb_re)
-        )
-        return scores
-
-
 def build_model(method: str, **kwargs) -> nn.Module:
     if method == "MLP":
         return PairMLP(
@@ -218,20 +130,6 @@ def build_model(method: str, **kwargs) -> nn.Module:
         return DeepDDINet(
             in_dim=int(kwargs.get("in_dim", 100)),
             dropout=float(kwargs.get("dropout", 0.3)),
-        )
-    if method == "DistMult":
-        return DistMultClassifier(
-            in_dim=int(kwargs.get("fp_dim", 2048)),
-            emb_dim=int(kwargs.get("emb_dim", 200)),
-            entity_mode=str(kwargs.get("entity_mode", "proj")),
-            n_drugs=kwargs.get("n_drugs"),
-        )
-    if method == "ComplEx":
-        return ComplExClassifier(
-            in_dim=int(kwargs.get("fp_dim", 2048)),
-            emb_dim=int(kwargs.get("emb_dim", 200)),
-            entity_mode=str(kwargs.get("entity_mode", "proj")),
-            n_drugs=kwargs.get("n_drugs"),
         )
     raise ValueError(f"未知方法: {method}")
 

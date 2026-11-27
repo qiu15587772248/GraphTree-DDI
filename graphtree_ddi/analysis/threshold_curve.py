@@ -9,8 +9,8 @@ mean +/- SD (ddof = 0, as in Table 4):
 - false high-tier rate: P(high-tier | true y in {1, 2}); constructed Tier 0 pairs are excluded, so the rate
   is a severity-only quantity.
 
-Only ``--curve_method`` (GraphTree-DDI / Exp-5) is swept over thresholds. R-GCN (DDI-only, Exp-2),
-R-GCN (hybrid KG, Exp-3) and DistMult are listed at their argmax operating point. The curve is described
+Only ``--curve_method`` (GraphTree-DDI / Exp-5) is swept over thresholds. R-GCN (DDI-only, Exp-2) and
+R-GCN (hybrid KG, Exp-3) are listed at their argmax operating point. The curve is described
 on the sealed test set; no threshold is selected on it.
 
     python -m graphtree_ddi.analysis.threshold_curve \
@@ -42,13 +42,13 @@ import pandas as pd  # noqa: E402
 
 from graphtree_ddi.analysis import metrics as M  # noqa: E402
 
-METHODS = ["Exp-5", "Exp-2", "Exp-3", "DistMult"]
+METHODS = ["Exp-5", "Exp-2", "Exp-3"]
 THRESHOLDS = (0.5, 0.3, 0.2, 0.1, 0.05)
 N_SEALED = 15
 # Supplementary Table S3f prints the fusion model without the main-text parenthetical.
 LABELS = dict(M.DEFAULT_METHOD_LABELS)
 LABELS["Exp-5"] = "GraphTree-DDI"
-TABLE4_HTSENS = {"Exp-5": 0.9847, "Exp-2": 0.9932, "Exp-3": 0.9926, "DistMult": 0.9818}
+TABLE4_HTSENS = {"Exp-5": 0.9847, "Exp-2": 0.9932, "Exp-3": 0.9926}
 
 
 def _test_runs(df: pd.DataFrame) -> pd.DataFrame:

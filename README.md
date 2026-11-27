@@ -161,7 +161,7 @@ python -u -m graphtree_ddi.models.baselines.run_baselines \
   --data_dir data/processed/v2 \
   --out_dir results/baselines_v2_pair \
   --split_mode pair \
-  --methods MLP DDIMDL DeepDDI_SSP DistMult ComplEx \
+  --methods MLP DDIMDL DeepDDI_SSP \
   --folds 1 2 3 4 5 --seeds 42 123 2024 \
   --epochs 40 --patience 8 --batch_size 2048 --preload cpu --device cuda
 
@@ -169,13 +169,12 @@ python -u -m graphtree_ddi.models.baselines.run_baselines \
   --data_dir data/processed/v2 \
   --out_dir results/baselines_v2_drug \
   --split_mode drug \
-  --methods MLP DDIMDL DeepDDI_SSP DistMult ComplEx \
+  --methods MLP DDIMDL DeepDDI_SSP \
   --drug_split_seed 42 123 2024 \
   --epochs 40 --patience 8 --batch_size 2048 --preload cpu --device cuda
 ```
 
-See `graphtree_ddi/models/baselines/README.md` for `--help` details (`--preload`,
-`--kge_entity`, smoke mode).
+See `graphtree_ddi/models/baselines/README.md` for `--help` details (`--preload`, smoke mode).
 
 ### Ablations (optional)
 
@@ -202,9 +201,10 @@ python -m graphtree_ddi.analysis.threshold_curve \
   --pred_dir results/final_v2_pair_merged results/baselines_v2_pair \
   --out_dir results/analysis
 
-# drug-clustered bootstrap of severity-only Macro-F1 (Supplementary Table S3e note)
+# Optional drug-clustered bootstrap for a specified comparator
 python -m graphtree_ddi.analysis.cluster_bootstrap \
   --pred_dir results/final_v2_pair_merged results/baselines_v2_pair \
+  --method_b Exp-3 \
   --data_dir data/processed/v2 \
   --out_dir results/analysis
 

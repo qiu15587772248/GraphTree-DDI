@@ -48,7 +48,7 @@ W_CM, H_CM = 16.0, 6.6
 
 SHORT = {
     "Exp-5": "GraphTree-DDI", "Exp-3": "R-GCN (hybrid KG)", "Exp-2": "R-GCN (DDI-only)",
-    "DistMult": "DistMult", "MLP": "MLP", "ComplEx": "ComplEx", "DDIMDL": "DDIMDL-style",
+    "MLP": "MLP", "DDIMDL": "DDIMDL-style",
     "DrugPrior": "Drug prior (B3)", "Exp-1": "XGBoost", "DeepDDI_SSP": "DeepDDI-style", "Exp-4": "R-GAT",
 }
 
@@ -95,7 +95,7 @@ def parse_args(argv=None):
     parser.add_argument("--out_dir", required=True, help="directory for fig_conformal.png and fig_conformal.pdf")
     parser.add_argument(
         "--method_names", default="",
-        help="JSON display-name map (default: resources/method_names_11.json)",
+        help="JSON display-name map (default: resources/method_names.json)",
     )
     return parser.parse_args(argv)
 
@@ -122,7 +122,7 @@ def main(argv=None) -> int:
     names_path = (
         Path(args.method_names)
         if str(args.method_names).strip()
-        else (_REPO_ROOT / "resources" / "method_names_11.json")
+        else (_REPO_ROOT / "resources" / "method_names.json")
     )
     if not names_path.is_file():
         raise SystemExit(f"method name map not found: {names_path}")
@@ -137,7 +137,7 @@ def main(argv=None) -> int:
     di = pd.read_csv(ind_path)
     missing = [k for k in SHORT if k not in names]
     if missing:
-        raise SystemExit(f"methods missing from method_names_11.json: {missing}")
+        raise SystemExit(f"methods missing from method_names.json: {missing}")
 
     fig = plt.figure(figsize=(W_CM / 2.54, H_CM / 2.54))
     cm = 1.0 / 2.54
@@ -190,7 +190,6 @@ def main(argv=None) -> int:
         ("Exp-1", "XGBoost (routed branch)", OK["verm"], "o", "-"),
         ("MLP", "MLP", OK["blue"], "s", "--"),
         ("DDIMDL", "DDIMDL-style", OK["orange"], "D", "-."),
-        ("DistMult", "DistMult", OK["purple"], "^", ":"),
         ("Exp-5", "GraphTree-DDI (unrouted)", FUS, "v", "-"),
     )
     for m, lab, col, mk, ls in spec_b:
